@@ -1,0 +1,51 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Siapkan proyek (otomatis cari dan unzip file ZIP apa saja)
+        run: |
+          S=$(find . -maxdepth 4 \( -name settings.gradle -o -name settings.gradle.kts \) -not -path './.git/*' | head -n 1)
+          if [ -z "$S" ]; then
+            Z=$(find . -maxdepth 3 -iname '*.zip' -not -path './.git/*' | head -n 1)
+            if [ -z "$Z" ]; then
+              echo "Tidak ada proyek dan tidak ada file ZIP di repo"
+              exit 1
+            fi
+            echo "Membuka $Z"
+            mkdir -p _src
+            unzip -q -o "$Z" -d _src
+            S=$(find _src -maxdepth 5 \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
+          fi
+          if [ -z "$S" ]; then
+            echo "settings.gradle tidak ditemukan"
+            find . -maxdepth 3 -not -path './.git/*'
+            exit 1
+          fi
+          echo "Proyek: $S"
+          echo "PROJECT_DIR=$(dirname "$S")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK debug
+        run: gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Komun-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
