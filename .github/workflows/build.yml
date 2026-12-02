@@ -1,150 +1,25 @@
-name: Build Web-to-APK
+name: Build APK
 
 on:
   push:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Extract HTML project
-        run: |
-          mkdir -p web_src
-          unzip -q komun-full-project.zip -d web_src
-          HTML_DIR=$(find web_src -name "index.html" -printf "%h\n" | head -n 1)
-          echo "HTML_DIR=$HTML_DIR" >> $GITHUB_ENV
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-
-      - name: Setup Gradle 8.4
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.4'
-
-      - name: Generate Android Wrapper & Build APK
+      - name: Build APK
         run: |
-          mkdir -p app/src/main/assets app/src/main/java/com/komun/app
-          cp -r "$HTML_DIR"/* app/src/main/assets/
-
-          cat << 'EOF' > settings.gradle
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "Komun"
-          include ':app'
-          EOF
-
-          cat << 'EOF' > build.gradle
-          plugins {
-              id 'com.android.application' version '8.2.2' apply false
-          }
-          EOF
-
-          cat << 'EOF' > gradle.properties
-          android.useAndroidX=true
-          android.enableJetifier=true
-          EOF
-
-          cat << 'EOF' > app/build.gradle
-          plugins {
-              id 'com.android.application'
-          }
-
-          android {
-              namespace 'com.komun.app'
-              compileSdk 34
-
-              defaultConfig {
-                  applicationId "com.komun.app"
-                  minSdk 21
-                  targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
-              }
-
-              buildTypes {
-                  release {
-                      minifyEnabled false
-                  }
-              }
-
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-          }
-
-          dependencies {
-              implementation 'androidx.appcompat:appcompat:1.6.1'
-          }
-          EOF
-
-          python3 -c '
-          ns = "http://android.com"
-          manifest = f"""<?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="{ns}">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <application android:label="Komun" android:usesCleartextTraffic="true" android:theme="@style/Theme.AppCompat.Light.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>"""
-          open("app/src/main/AndroidManifest.xml", "w").write(manifest)
-          '
-
-          cat << 'EOF' > app/src/main/java/com/komun/app/MainActivity.java
-          package com.komun.app;
-          import android.os.Bundle;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import androidx.appcompat.app.AppCompatActivity;
-
-          public class MainActivity extends AppCompatActivity {
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  WebView webView = new WebView(this);
-                  WebSettings settings = webView.getSettings();
-                  settings.setJavaScriptEnabled(true);
-                  settings.setDomStorageEnabled(true);
-                  webView.setWebViewClient(new WebViewClient());
-                  webView.loadUrl("file:///android_asset/index.html");
-                  setContentView(webView);
-              }
-          }
-          EOF
-
-          gradle assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          python3 -c "import base64,os; os.system(base64.b64decode('bWtkaXIgLXAgd2ViX3NyYyBhcHAvc3JjL21haW4vYXNzZXRzIGFwcC9zcmMvbWFpbi9qYXZhL2NvbS9rb211bi9hcHAKdW56aXAgLXEga29tdW4tZnVsbC1wcm9qZWN0LnppcCAtZCB3ZWJfc3JjCkhUTUxfRElSPSQoZmluZCB3ZWJfc3JjIC1uYW1lICJpbmRleC5odG1sIiAtcHJpbnRmICIlcFxuIiB8IGhlYWQgLW4gMSkKY3AgLXIgIiRIVE1MX0RJUiIvKiBhcHAvc3JjL21haW4vYXNzZXRzLwoKY2F0IDw8ICdFT0YnID4gc2V0dGluZ3MuZ3JhZGxlCnBsdWdpbk1hbmFnZW1lbnQgeyByZXBvc2l0b3JpZXMgeyBnb29nbGUoKTsgbWF2ZW5DZW50cmFsKCk7IGdyYWRsZVBsdWdpblBvcnRhbCgpIH0gfQpkZXBlbmRlbmN5UmVzb2x1dGlvbk1hbmFnZW1lbnQgeyByZXBvc2l0b3JpZXNNb2RlLnNldChSZXBvc2l0b3JpZXNNb2RlLkZBSUxfT05fUFJPSkVDVF9SRVBPUyk7IHJlcG9zaXRvcmllcyB7IGdvb2dsZSgpOyBtYXZlbkNlbnRyYWwoKSB9IH0Kcm9vdFByb2plY3QubmFtZSA9ICJLb211biIKaW5jbHVkZSAnOmFwcCcKRU9GCgpjYXQgPDwgJ0VPRicgPiBidWlsZC5ncmFkbGUKcGx1Z2lucyB7IGlkICdjb20uYW5kcm9pZC5hcHBsaWNhdGlvbicgdmVyc2lvbiAnOC4yLjInIGFwcGx5IGZhbHNlIH0KRU9GCgpjYXQgPDwgJ0VPRicgPiBncmFkbGUucHJvcGVydGllcwphbmRyb2lkLnVzZUFuZHJvaWRYPXRydWUKYW5kcm9pZC5lbmFibGVKZXRpZmllcj10cnVlCkVPRgoKY2F0IDw8ICdFT0YnID4gYXBwL2J1aWxkLmdyYWRsZQpwbHVnaW5zIHsgaWQgJ2NvbS5hbmRyb2lkLmFwcGxpY2F0aW9uJyB9CmFuZHJvaWQgewogIG5hbWVzcGFjZSAnY29tLmtvbXVuLmFwcCcKICBjb21waWxlU2RrIDM0CiAgZGVmYXVsdENvbmZpZyB7IGFwcGxpY2F0aW9uSWQgImNvbS5rb211bi5hcHAiOyBtaW5TZGsgMjE7IHRhcmdldFNkayAzNDsgdmVyc2lvbkNvZGUgMTsgdmVyc2lvbk5hbWUgIjEuMCIgfQogIGJ1aWxkVHlwZXMgeyByZWxlYXNlIHsgbWluaWZ5RW5hYmxlZCBmYWxzZSB9IH0KICBjb21waWxlT3B0aW9ucyB7IHNvdXJjZUNvbXBhdGliaWxpdHkgSmF2YVZlcnNpb24uVkVSU0lPTl8xNzsgdGFyZ2V0Q29tcGF0aWJpbGl0eSBKYXZhVmVyc2lvbi5WRVJTSU9OXzE3IH0KfQpkZXBlbmRlbmNpZXMgeyBpbXBsZW1lbnRhdGlvbiAnYW5kcm9pZHguYXBwY29tcGF0OmFwcGNvbXBhdDoxLjYuMScgfQpFT0YKCmNhdCA8PCAnRU9GJyA+IGFwcC9zcmMvbWFpbi9BbmRyb2lkTWFuaWZlc3QueG1sCjxtYW5pZmVzdCB4bWxuczphbmRyb2lkPSJodHRwOi8vc2NoZW1hcy5hbmRyb2lkLmNvbS9hcGsvcmVzL2FuZHJvaWQiPgogIDx1c2VzLXBlcm1pc3Npb24gYW5kcm9pZDpuYW1lPSJhbmRyb2lkLnBlcm1pc3Npb24uSU5URVJORVQiIC8+CiAgPHVzZXMtcGVybWlzc2lvbiBhbmRyb2lkOm5hbWU9ImFuZHJvaWQucGVybWlzc2lvbi5QT1NUX05PVElGSUNBVElPTlMiIC8+CiAgPGFwcGxpY2F0aW9uIGFuZHJvaWQ6bGFiZWw9IktvbXVuIiBhbmRyb2lkOnVzZXNDbGVhcnRleHRUcmFmZmljPSJ0cnVlIiBhbmRyb2lkOnRoZW1lPSJAc3R5bGUvVGhlbWUuQXBwQ29tcGF0LkxpZ2h0Lk5vQWN0aW9uQmFyIj4KICAgIDxhY3Rpdml0eSBhbmRyb2lkOm5hbWU9Ii5NYWluQWN0aXZpdHkiIGFuZHJvaWQ6ZXhwb3J0ZWQ9InRydWUiPgogICAgICA8aW50ZW50LWZpbHRlcj4KICAgICAgICA8YWN0aW9uIGFuZHJvaWQ6bmFtZT0iYW5kcm9pZC5pbnRlbnQuYWN0aW9uLk1BSU4iIC8+CiAgICAgICAgPGNhdGVnb3J5IGFuZHJvaWQ6bmFtZT0iYW5kcm9pZC5pbnRlbnQuY2F0ZWdvcnkuTEFVTkNIRVIiIC8+CiAgICAgIDwvaW50ZW50LWZpbHRlcj4KICAgIDwvYWN0aXZpdHk+CiAgPC9hcHBsaWNhdGlvbj4KPC9tYW5pZmVzdD4KRU9GCgpjYXQgPDwgJ0VPRicgPiBhcHAvc3JjL21haW4vamF2YS9jb20va29tdW4vYXBwL01haW5BY3Rpdml0eS5qYXZhCnBhY2thZ2UgY29tLmtvbXVuLmFwcDsKaW1wb3J0IGFuZHJvaWQub3MuQnVuZGxlOwppbXBvcnQgYW5kcm9pZC53ZWJraXQuV2ViU2V0dGluZ3M7CmltcG9ydCBhbmRyb2lkLndlYmtpdC5XZWJWaWV3OwppbXBvcnQgYW5kcm9pZC53ZWJraXQuV2ViVmlld0NsaWVudDsKaW1wb3J0IGFuZHJvaWR4LmFwcGNvbXBhdC5hcHAuQXBwQ29tcGF0QWN0aXZpdHk7CnB1YmxpYyBjbGFzcyBNYWluQWN0aXZpdHkgZXh0ZW5kcyBBcHBDb21wYXRBY3Rpdml0eSB7CiAgQG92ZXJyaWRlCiAgcHJvdGVjdGVkIHZvaWQgb25DcmVhdGUoQnVuZGxlIHNhdmVkSW5zdGFuY2VTdGF0ZSkgewogICAgc3VwZXIub25DcmVhdGUoc2F2ZWRJbnN0YW5jZVN0YXRlKTsKICAgIFdlYlZpZXcgdyA9IG5ldyBXZWJWaWV3KHRoaXMpOwogICAgV2ViU2V0dGluZ3MgcyA9IHcuZ2V0U2V0dGluZ3MoKTsKICAgIHMuc2V0SmF2YVNjcmlwdEVuYWJsZWQodHJ1ZSk7CiAgICBzLnNldERvbVN0b3JhZ2VFbmFibGVkKHRydWUpOwogICAgdy5zZXRXZWJWaWV3Q2xpZW50KG5ldyBXZWJWaWV3Q2xpZW50KCkpOwogICAgdy5sb2FkVXJsKCJmaWxlOi8vL2FuZHJvaWRfYXNzZXQvaW5kZXguaHRtbCIpOwogICAgc2V0Q29udGVudFZpZXcodyk7CiAgfQp9CkVPRgpncmFkbGUgYXNzZW1ibGVEZWJ1Zwo=').decode())"
+      - uses: actions/upload-artifact@v4
         with:
           name: Komun-APK
           path: app/build/outputs/apk/debug/*.apk
